@@ -260,7 +260,7 @@ public final class ElytraFlightHud implements ClientModInitializer {
         if (length < 1.0E-5) {
             // Avoid a singularity when looking almost straight up or down.
             double northDot = -forward[2];
-            referenceUp = {-forward[0] * northDot, -forward[1] * northDot, 1.0 - forward[2] * northDot};
+            referenceUp = new double[] {-forward[0] * northDot, -forward[1] * northDot, 1.0 - forward[2] * northDot};
             length = vectorLength(referenceUp);
         }
 
