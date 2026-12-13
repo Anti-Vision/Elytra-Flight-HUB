@@ -23,7 +23,7 @@ public final class ElytraFlightHud implements ClientModInitializer {
     public void onInitializeClient() {
         toggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.elytra-flight-hud.toggle",
-                InputConstants.Type.KEYSYM,
+                InputConstants.Type.KEYBOARD,
                 InputConstants.KEY_U,
                 KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "general"))
         ));
@@ -32,9 +32,7 @@ public final class ElytraFlightHud implements ClientModInitializer {
             while (toggleKey.consumeClick()) {
                 enabled = !enabled;
                 if (client.player != null) {
-                    client.player.sendSystemMessage(
-                            Component.literal("Elytra Flight HUD " + (enabled ? "enabled" : "disabled")),
-                    );
+                    client.player.sendSystemMessage(Component.literal("Elytra Flight HUD " + (enabled ? "enabled" : "disabled")));
                 }
             }
         });
@@ -107,6 +105,6 @@ public final class ElytraFlightHud implements ClientModInitializer {
         graphics.fill(left, height - 23, left + panelWidth, height - 7, dim);
         graphics.text(client.font, String.format("PITCH %+03.0f", -pitch), left + 7, height - 18, green);
         graphics.text(client.font, String.format("RADAR %d", radar), left + 75, height - 18, green);
-        graphics.text(client.font, String.format("BANK %+03.0f", Mth.clamp((float) (velocity.x / Math.max(horizontalSpeed, 0.001) * 45.0), -45.0f, 45.0f)), left + 135, height - 18, green);
+        graphics.text(client.font, String.format("BANK %+03.0f", Math.max(-45.0, Math.min(45.0, velocity.x / Math.max(horizontalSpeed, 0.001) * 45.0))), left + 135, height - 18, green);
     }
 }
