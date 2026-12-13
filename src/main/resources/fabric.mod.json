@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "elytra-flight-hud",
+  "version": "${version}",
+  "name": "Elytra Flight HUD",
+  "description": "A jet-style flight HUD for Elytra flight.",
+  "authors": ["BlockMiner2k"],
+  "contact": {
+    "sources": "https://github.com/Anti-Vision/Elytra-Flight-HUB"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.blockminer2k.elytraflighthud.ElytraFlightHud"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
