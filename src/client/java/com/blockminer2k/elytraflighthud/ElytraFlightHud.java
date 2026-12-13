@@ -14,8 +14,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.Locale;
 
 public final class ElytraFlightHud implements ClientModInitializer {
@@ -54,7 +52,7 @@ public final class ElytraFlightHud implements ClientModInitializer {
         );
     }
 
-    private static void render(GuiGraphicsExtractor g) {
+    private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker deltaTracker) {
         Minecraft mc = Minecraft.getInstance();
         if (!enabled || mc.player == null || !mc.player.isFallFlying()) return;
 
@@ -225,7 +223,8 @@ public final class ElytraFlightHud implements ClientModInitializer {
     private static int countRockets(net.minecraft.world.entity.player.Player player) {
         int count = 0;
         boolean found = false;
-        for (var stack : player.getInventory().items) {
+        for (int slot = 0; slot < 36; slot++) {
+            var stack = player.getInventory().getItem(slot);
             if (stack.is(net.minecraft.world.item.Items.FIREWORK_ROCKET)) {
                 count += stack.getCount();
                 found = true;
@@ -241,32 +240,13 @@ public final class ElytraFlightHud implements ClientModInitializer {
     }
 
     private static float readCameraRoll(Minecraft mc) {
-        try {
-            Object camera = mc.gameRenderer.getMainCamera();
-            Method rotation = null;
-            for (Method method : camera.getClass().getMethods()) {
-                if (method.getParameterCount() == 0 &&
-                        (method.getName().equals("rotation") || method.getName().equals("getRotation"))) {
-                    rotation = method;
-                    break;
-                }
-            }
-            if (rotation == null) return 0.0f;
-            Object quaternion = rotation.invoke(camera);
-            if (quaternion == null) return 0.0f;
-            Field fx = quaternion.getClass().getField("x");
-            Field fy = quaternion.getClass().getField("y");
-            Field fz = quaternion.getClass().getField("z");
-            Field fw = quaternion.getClass().getField("w");
-            double x = fx.getFloat(quaternion);
-            double y = fy.getFloat(quaternion);
-            double z = fz.getFloat(quaternion);
-            double w = fw.getFloat(quaternion);
-            double roll = Math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z));
-            return (float) Math.toDegrees(roll);
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            return 0.0f;
-        }
+        var quaternion = mc.gameRenderer.mainCamera().rotation();
+        double x = quaternion.x;
+        double y = quaternion.y;
+        double z = quaternion.z;
+        double w = quaternion.w;
+        double roll = Math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z));
+        return (float) Math.toDegrees(roll);
     }
 
     private static void text(GuiGraphicsExtractor g, Minecraft mc, String value, int x, int y, int color) {
