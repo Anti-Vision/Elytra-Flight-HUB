@@ -25,16 +25,15 @@ public final class ElytraFlightHud implements ClientModInitializer {
                 "key.elytra-flight-hud.toggle",
                 InputConstants.Type.KEYSYM,
                 InputConstants.KEY_U,
-                KeyMapping.Category.MISC
+                KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "general"))
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (toggleKey.consumeClick()) {
                 enabled = !enabled;
                 if (client.player != null) {
-                    client.player.displayClientMessage(
+                    client.player.sendSystemMessage(
                             Component.literal("Elytra Flight HUD " + (enabled ? "enabled" : "disabled")),
-                            true
                     );
                 }
             }
