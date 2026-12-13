@@ -67,7 +67,7 @@ public final class ElytraFlightHud implements ClientModInitializer {
         double speedKph = velocity.length() * 72.0;
         double verticalKph = velocity.y * 72.0;
         int altitude = Mth.floor(player.getY());
-        int heading = Mth.floor((player.getYRot() % 360.0f + 360.0f) % 360.0f);
+        float heading = (player.getYRot() % 360.0f + 360.0f) % 360.0f;
         float[] attitude = readCameraAttitude(mc);
         float pitch = attitude[0];
         float roll = attitude[1];
@@ -76,23 +76,27 @@ public final class ElytraFlightHud implements ClientModInitializer {
         int rockets = countRockets(player);
         int durability = elytraDurability(player);
 
-        drawTopNavigation(g, mc, w, heading, speedKph, altitude);
+        drawTopNavigation(g, mc, w, heading);
         drawBankScale(g, mc, cx, 40, roll);
         drawSideTape(g, mc, 12, cy - 62, "IAS", (int) Math.round(speedKph), "KM/H", true);
         drawSideTape(g, mc, w - 84, cy - 62, "ALT", altitude, "M", false);
         drawAttitude(g, mc, cx, cy, pitch, roll);
 
-        int bottomY = h - 66;
-        g.fill(cx - 176, bottomY, cx + 176, bottomY + 27, PANEL);
-        g.fill(cx - 176, bottomY, cx + 176, bottomY + 1, DIM);
-        text(g, mc, "V/S", cx - 163, bottomY + 8, DIM);
-        text(g, mc, String.format(Locale.ROOT, "%+04.0f", verticalKph), cx - 137, bottomY + 8, BRIGHT);
-        text(g, mc, "HDG", cx - 72, bottomY + 8, DIM);
-        text(g, mc, String.format(Locale.ROOT, "%03d°", heading), cx - 43, bottomY + 8, BRIGHT);
-        text(g, mc, "AGL", cx + 25, bottomY + 8, DIM);
-        text(g, mc, clearance < 0 ? "---" : clearance + "M", cx + 54, bottomY + 8, BRIGHT);
-        text(g, mc, "WING", cx + 108, bottomY + 8, DIM);
-        text(g, mc, durability < 0 ? "--" : durability + "%", cx + 143, bottomY + 8, BRIGHT);
+        int bottomY = h - 48;
+        int panelHalf = 137;
+        g.fill(cx - panelHalf, bottomY, cx + panelHalf, bottomY + 20, PANEL);
+        g.fill(cx - panelHalf, bottomY, cx + panelHalf, bottomY + 1, DIM);
+        text(g, mc, "V/S", cx - 126, bottomY + 6, DIM);
+        text(g, mc, String.format(Locale.ROOT, "%+04.0f", verticalKph), cx - 101, bottomY + 6, BRIGHT);
+        text(g, mc, "HDG", cx - 43, bottomY + 6, DIM);
+        text(g, mc, String.format(Locale.ROOT, "%03.0f°", heading), cx - 14, bottomY + 6, BRIGHT);
+        text(g, mc, "AGL", cx + 45, bottomY + 6, DIM);
+        text(g, mc, clearance < 0 ? "---" : clearance + "M", cx + 73, bottomY + 6, BRIGHT);
+        text(g, mc, "W", cx + 112, bottomY + 6, DIM);
+        text(g, mc, durability < 0 ? "--" : durability + "%", cx + 125, bottomY + 6, BRIGHT);
+
+        g.fill(cx - 49, bottomY - 17, cx + 49, bottomY - 3, PANEL);
+        g.centeredText(mc.font, String.format(Locale.ROOT, "PITCH %+.0f°", pitch), cx, bottomY - 14, GREEN);
 
         if (clearance >= 0 && clearance < 18) {
             g.fill(cx - 57, cy + 74, cx + 57, cy + 89, 0xD9A82018);
@@ -103,31 +107,50 @@ public final class ElytraFlightHud implements ClientModInitializer {
         }
     }
 
-    private static void drawTopNavigation(GuiGraphicsExtractor g, Minecraft mc, int w, int heading, double speed, int altitude) {
-        int left = w / 2 - 154;
+    private static void drawTopNavigation(GuiGraphicsExtractor g, Minecraft mc, int w, float heading) {
+        int width = Math.min(380, w - 24);
+        int left = (w - width) / 2;
         int top = 7;
-        int width = 308;
-        g.fill(left, top, left + width, top + 31, PANEL);
-        g.fill(left, top, left + width, top + 1, GREEN);
-        g.fill(left, top + 30, left + width, top + 31, GRID);
-        text(g, mc, "NAVIGATION", left + 8, top + 5, BRIGHT);
-        text(g, mc, "HDG", left + 8, top + 17, DIM);
+        int height = 32;
+        int tapeCenter = w / 2;
 
-        int tapeCenter = left + width / 2;
-        for (int offset = -60; offset <= 60; offset += 10) {
-            int x = tapeCenter + offset * 2;
-            int hdg = (heading + offset + 360) % 360;
-            int tickHeight = offset % 30 == 0 ? 7 : 4;
-            g.fill(x, top + 16, x + 1, top + 16 + tickHeight, offset == 0 ? BRIGHT : DIM);
-            if (offset % 30 == 0) {
-                String label = String.format(Locale.ROOT, "%03d", hdg);
-                g.centeredText(mc.font, label, x, top + 23, offset == 0 ? BRIGHT : GREEN);
+        g.fill(left, top, left + width, top + height, PANEL);
+        g.fill(left, top, left + width, top + 1, GREEN);
+        g.fill(left, top + height - 1, left + width, top + height, GRID);
+
+        // A continuously scrolling compass tape. Fractional heading is retained,
+        // so ticks and labels slide instead of jumping between integer headings.
+        int firstTick = (int) Math.floor((heading - 65.0f) / 5.0f) * 5;
+        for (int degree = firstTick; degree <= heading + 65.0f; degree += 5) {
+            int compassDegree = Math.floorMod(degree, 360);
+            float delta = Mth.wrapDegrees(degree - heading);
+            int x = tapeCenter + Math.round(delta * 2.45f);
+            if (x < left + 5 || x > left + width - 5) continue;
+
+            boolean cardinal = compassDegree % 90 == 0;
+            boolean major = compassDegree % 30 == 0;
+            int tickHeight = cardinal ? 9 : major ? 7 : 4;
+            int color = cardinal ? BRIGHT : major ? GREEN : DIM;
+            g.fill(x, top + 5, x + 1, top + 5 + tickHeight, color);
+
+            if (cardinal) {
+                String label = switch (compassDegree) {
+                    case 0 -> "N";
+                    case 90 -> "E";
+                    case 180 -> "S";
+                    case 270 -> "W";
+                    default -> "";
+                };
+                g.centeredText(mc.font, label, x, top + 19, BRIGHT);
+            } else if (major) {
+                g.centeredText(mc.font, String.format(Locale.ROOT, "%03d", compassDegree), x, top + 19, DIM);
             }
         }
-        g.fill(tapeCenter - 8, top + 13, tapeCenter + 9, top + 15, BRIGHT);
-        g.fill(tapeCenter - 1, top + 11, tapeCenter + 2, top + 16, BRIGHT);
-        text(g, mc, String.format(Locale.ROOT, "GS %03.0f", speed), left + width - 88, top + 5, GREEN);
-        text(g, mc, String.format(Locale.ROOT, "ALT %05d", altitude), left + width - 88, top + 17, GREEN);
+
+        // Fixed lubber line at the current heading.
+        g.fill(tapeCenter - 1, top + 3, tapeCenter + 2, top + 16, BRIGHT);
+        g.fill(tapeCenter - 5, top + 3, tapeCenter + 6, top + 5, BRIGHT);
+        g.fill(tapeCenter - 20, top + 27, tapeCenter + 21, top + 28, GREEN);
     }
 
     private static void drawBankScale(GuiGraphicsExtractor g, Minecraft mc, int cx, int y, float roll) {
@@ -161,40 +184,27 @@ public final class ElytraFlightHud implements ClientModInitializer {
     }
 
     private static void drawAttitude(GuiGraphicsExtractor g, Minecraft mc, int cx, int cy, float pitch, float roll) {
-        double angle = Math.toRadians(roll);
-        double sin = Math.sin(angle);
-        double cos = Math.cos(angle);
-        int pitchOffset = (int) Math.max(-78, Math.min(78, pitch * 2.1f));
-
+        // Keep the central flight reference level and upright at all times.
+        // Camera bank remains visible on the separate bank scale above.
         for (int mark = -30; mark <= 30; mark += 5) {
             if (mark == 0) continue;
-            int localY = (int) ((pitch - mark) * 2.1f);
+            int localY = Math.round((pitch - mark) * 2.1f);
             if (Math.abs(localY) > 82) continue;
             int half = mark % 10 == 0 ? 43 : 25;
-            int x1 = cx - half;
-            int x2 = cx + half;
-            int y1 = cy + localY;
-            int sx1 = cx + (int) ((x1 - cx) * cos - (y1 - cy) * sin);
-            int sy1 = cy + (int) ((x1 - cx) * sin + (y1 - cy) * cos);
-            int sx2 = cx + (int) ((x2 - cx) * cos - (y1 - cy) * sin);
-            int sy2 = cy + (int) ((x2 - cx) * sin + (y1 - cy) * cos);
-            drawLine(g, sx1, sy1, sx2, sy2, mark % 10 == 0 ? GREEN : GRID);
+            int y = cy + localY;
+            drawLine(g, cx - half, y, cx + half, y, mark % 10 == 0 ? GREEN : GRID);
             if (mark % 10 == 0) {
-                text(g, mc, Integer.toString(Math.abs(mark)), sx1 - 15, sy1 - 4, DIM);
-                text(g, mc, Integer.toString(Math.abs(mark)), sx2 + 5, sy2 - 4, DIM);
+                text(g, mc, Integer.toString(Math.abs(mark)), cx - half - 15, y - 4, DIM);
+                text(g, mc, Integer.toString(Math.abs(mark)), cx + half + 5, y - 4, DIM);
             }
         }
 
-        // Fixed aircraft reference symbol.
+        // Fixed, level aircraft reference symbol.
         drawLine(g, cx - 25, cy, cx - 7, cy, BRIGHT);
         drawLine(g, cx + 7, cy, cx + 25, cy, BRIGHT);
         drawLine(g, cx - 7, cy, cx, cy + 5, BRIGHT);
         drawLine(g, cx + 7, cy, cx, cy + 5, BRIGHT);
         g.fill(cx - 1, cy - 2, cx + 2, cy + 3, BRIGHT);
-
-        // Roll-angle index and compact pitch readout.
-        g.fill(cx - 47, cy + 76, cx + 47, cy + 90, PANEL);
-        g.centeredText(mc.font, String.format(Locale.ROOT, "PITCH %+.0f°", pitch), cx, cy + 79, GREEN);
     }
 
     private static void drawLine(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int color) {
