@@ -14,8 +14,18 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.Locale;
+
 public final class ElytraFlightHud implements ClientModInitializer {
     private static final String MOD_ID = "elytra-flight-hud";
+    private static final int GREEN = 0xFF75FFB2;
+    private static final int BRIGHT = 0xFFD8FFE8;
+    private static final int DIM = 0xFF38A879;
+    private static final int PANEL = 0xB9081714;
+    private static final int GRID = 0xB833765B;
+
     private static boolean enabled = true;
     private static KeyMapping toggleKey;
 
@@ -32,7 +42,7 @@ public final class ElytraFlightHud implements ClientModInitializer {
             while (toggleKey.consumeClick()) {
                 enabled = !enabled;
                 if (client.player != null) {
-                    client.player.sendSystemMessage(Component.literal("Elytra Flight HUD " + (enabled ? "enabled" : "disabled")));
+                    client.player.sendSystemMessage(Component.literal("A-10 FLIGHT HUD " + (enabled ? "ONLINE" : "OFFLINE")));
                 }
             }
         });
@@ -44,67 +54,222 @@ public final class ElytraFlightHud implements ClientModInitializer {
         );
     }
 
-    private static void render(GuiGraphicsExtractor graphics) {
-        Minecraft client = Minecraft.getInstance();
-        if (!enabled || client.player == null || !client.player.isFallFlying()) return;
+    private static void render(GuiGraphicsExtractor g) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!enabled || mc.player == null || !mc.player.isFallFlying()) return;
 
-        var player = client.player;
-        int width = graphics.guiWidth();
-        int height = graphics.guiHeight();
-        int cx = width / 2;
-        int cy = height / 2;
+        var player = mc.player;
+        int w = g.guiWidth();
+        int h = g.guiHeight();
+        int cx = w / 2;
+        int cy = h / 2;
 
         Vec3 velocity = player.getDeltaMovement();
-        float yaw = player.getYRot();
-        float pitch = player.getXRot();
-        double horizontalSpeed = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
-        int airSpeed = Mth.floor(velocity.length() * 100.0);
-        int verticalSpeed = Mth.floor(velocity.y * 100.0);
+        double horizontal = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+        double speedKph = velocity.length() * 72.0;
+        double verticalKph = velocity.y * 72.0;
         int altitude = Mth.floor(player.getY());
-        int heading = Mth.floor((yaw % 360.0f + 360.0f) % 360.0f);
-        int radar = 0;
+        int heading = Mth.floor((player.getYRot() % 360.0f + 360.0f) % 360.0f);
+        float pitch = player.getXRot();
+        float roll = readCameraRoll(mc);
 
-        if (client.level != null) {
-            var pos = player.blockPosition();
-            for (int y = pos.getY() - 1; y >= client.level.getMinY(); y--) {
-                if (!client.level.getBlockState(pos.atY(y)).isAir()) break;
-                radar++;
+        int clearance = groundClearance(mc, player.blockPosition().getX(), player.blockPosition().getY(), player.blockPosition().getZ());
+        int rockets = countRockets(player);
+        int durability = elytraDurability(player);
+
+        drawTopNavigation(g, mc, w, heading, speedKph, altitude);
+        drawBankScale(g, mc, cx, 40, roll);
+        drawSideTape(g, mc, 12, cy - 62, "IAS", (int) Math.round(speedKph), "KM/H", true);
+        drawSideTape(g, mc, w - 84, cy - 62, "ALT", altitude, "M", false);
+        drawAttitude(g, mc, cx, cy, pitch, roll);
+
+        int bottomY = h - 38;
+        g.fill(cx - 176, bottomY, cx + 176, bottomY + 27, PANEL);
+        g.fill(cx - 176, bottomY, cx + 176, bottomY + 1, DIM);
+        text(g, mc, "V/S", cx - 163, bottomY + 8, DIM);
+        text(g, mc, String.format(Locale.ROOT, "%+04.0f", verticalKph), cx - 137, bottomY + 8, BRIGHT);
+        text(g, mc, "HDG", cx - 72, bottomY + 8, DIM);
+        text(g, mc, String.format(Locale.ROOT, "%03d°", heading), cx - 43, bottomY + 8, BRIGHT);
+        text(g, mc, "AGL", cx + 25, bottomY + 8, DIM);
+        text(g, mc, clearance < 0 ? "---" : clearance + "M", cx + 54, bottomY + 8, BRIGHT);
+        text(g, mc, "WING", cx + 108, bottomY + 8, DIM);
+        text(g, mc, durability < 0 ? "--" : durability + "%", cx + 143, bottomY + 8, BRIGHT);
+
+        if (clearance >= 0 && clearance < 18) {
+            g.fill(cx - 57, cy + 74, cx + 57, cy + 89, 0xD9A82018);
+            g.centeredText(mc.font, "PULL UP", cx, cy + 77, 0xFFFFE6D8);
+        }
+        if (rockets >= 0) {
+            text(g, mc, "RKT " + rockets, 12, h - 16, DIM);
+        }
+    }
+
+    private static void drawTopNavigation(GuiGraphicsExtractor g, Minecraft mc, int w, int heading, double speed, int altitude) {
+        int left = w / 2 - 154;
+        int top = 7;
+        int width = 308;
+        g.fill(left, top, left + width, top + 31, PANEL);
+        g.fill(left, top, left + width, top + 1, GREEN);
+        g.fill(left, top + 30, left + width, top + 31, GRID);
+        text(g, mc, "BM2K", left + 8, top + 5, BRIGHT);
+        text(g, mc, "A-10 // FLIGHT COMPUTER", left + 52, top + 5, DIM);
+        text(g, mc, "NAV", left + 8, top + 17, DIM);
+
+        int tapeCenter = left + width / 2;
+        for (int offset = -60; offset <= 60; offset += 10) {
+            int x = tapeCenter + offset * 2;
+            int hdg = (heading + offset + 360) % 360;
+            int tickHeight = offset % 30 == 0 ? 7 : 4;
+            g.fill(x, top + 16, x + 1, top + 16 + tickHeight, offset == 0 ? BRIGHT : DIM);
+            if (offset % 30 == 0) {
+                String label = String.format(Locale.ROOT, "%03d", hdg);
+                g.centeredText(mc.font, label, x, top + 23, offset == 0 ? BRIGHT : GREEN);
+            }
+        }
+        g.fill(tapeCenter - 8, top + 13, tapeCenter + 9, top + 15, BRIGHT);
+        g.fill(tapeCenter - 1, top + 11, tapeCenter + 2, top + 16, BRIGHT);
+        text(g, mc, String.format(Locale.ROOT, "GS %03.0f", speed), left + width - 88, top + 5, GREEN);
+        text(g, mc, String.format(Locale.ROOT, "ALT %05d", altitude), left + width - 88, top + 17, GREEN);
+    }
+
+    private static void drawBankScale(GuiGraphicsExtractor g, Minecraft mc, int cx, int y, float roll) {
+        int half = 82;
+        g.fill(cx - half, y, cx + half, y + 1, GRID);
+        for (int angle = -90; angle <= 90; angle += 15) {
+            int x = cx + angle * half / 90;
+            int len = angle % 30 == 0 ? 7 : 4;
+            g.fill(x, y - len, x + 1, y + 1, angle == 0 ? BRIGHT : DIM);
+        }
+        double marker = Math.max(-90, Math.min(90, roll));
+        int mx = cx + (int) (marker * half / 90.0);
+        g.fill(mx - 3, y - 10, mx + 4, y - 8, BRIGHT);
+        g.fill(mx, y - 8, mx + 1, y - 5, BRIGHT);
+        g.centeredText(mc.font, String.format(Locale.ROOT, "BANK %+.0f°", roll), cx, y + 4, GREEN);
+    }
+
+    private static void drawSideTape(GuiGraphicsExtractor g, Minecraft mc, int x, int y, String label, int value, String unit, boolean left) {
+        int width = 72;
+        g.fill(x, y, x + width, y + 126, PANEL);
+        g.fill(left ? x + width - 1 : x, y, left ? x + width : x + 1, y + 126, DIM);
+        g.centeredText(mc.font, label, x + width / 2, y + 7, DIM);
+        g.centeredText(mc.font, unit, x + width / 2, y + 18, DIM);
+        g.fill(x + 7, y + 37, x + width - 7, y + 38, GRID);
+        g.centeredText(mc.font, String.format(Locale.ROOT, "%05d", Math.max(0, value)), x + width / 2, y + 53, BRIGHT);
+        g.fill(x + 7, y + 75, x + width - 7, y + 76, GRID);
+        for (int i = 0; i < 5; i++) {
+            int yy = y + 86 + i * 7;
+            g.fill(x + 14, yy, x + width - 14, yy + 1, GRID);
+        }
+    }
+
+    private static void drawAttitude(GuiGraphicsExtractor g, Minecraft mc, int cx, int cy, float pitch, float roll) {
+        double angle = Math.toRadians(roll);
+        double sin = Math.sin(angle);
+        double cos = Math.cos(angle);
+        int pitchOffset = (int) Math.max(-78, Math.min(78, pitch * 2.1f));
+
+        for (int mark = -30; mark <= 30; mark += 5) {
+            if (mark == 0) continue;
+            int localY = (int) ((mark + pitch) * 2.1f);
+            if (Math.abs(localY) > 82) continue;
+            int half = mark % 10 == 0 ? 43 : 25;
+            int x1 = cx - half;
+            int x2 = cx + half;
+            int y1 = cy + localY;
+            int sx1 = cx + (int) ((x1 - cx) * cos - (y1 - cy) * sin);
+            int sy1 = cy + (int) ((x1 - cx) * sin + (y1 - cy) * cos);
+            int sx2 = cx + (int) ((x2 - cx) * cos - (y1 - cy) * sin);
+            int sy2 = cy + (int) ((x2 - cx) * sin + (y1 - cy) * cos);
+            drawLine(g, sx1, sy1, sx2, sy2, mark % 10 == 0 ? GREEN : GRID);
+            if (mark % 10 == 0) {
+                text(g, mc, Integer.toString(Math.abs(mark)), sx1 - 15, sy1 - 4, DIM);
+                text(g, mc, Integer.toString(Math.abs(mark)), sx2 + 5, sy2 - 4, DIM);
             }
         }
 
-        int panelWidth = 184;
-        int left = cx - panelWidth / 2;
-        int top = 8;
-        int green = 0xFF35FF75;
-        int dim = 0xCC082016;
-        graphics.fill(left, top, left + panelWidth, top + 43, dim);
-        graphics.fill(left, top, left + panelWidth, top + 1, green);
-        graphics.centeredText(client.font, "BM2K  //  FLIGHT SYSTEM", cx, top + 4, green);
-        graphics.text(client.font, String.format("ALT %d", altitude), left + 7, top + 17, green);
-        graphics.text(client.font, String.format("SPD %03d", airSpeed), left + 7, top + 29, green);
-        graphics.text(client.font, String.format("HDG %03d", heading), left + 99, top + 17, green);
-        graphics.text(client.font, String.format("V/S %+03d", verticalSpeed), left + 99, top + 29, green);
+        // Fixed aircraft reference symbol.
+        drawLine(g, cx - 25, cy, cx - 7, cy, BRIGHT);
+        drawLine(g, cx + 7, cy, cx + 25, cy, BRIGHT);
+        drawLine(g, cx - 7, cy, cx, cy + 5, BRIGHT);
+        drawLine(g, cx + 7, cy, cx, cy + 5, BRIGHT);
+        g.fill(cx - 1, cy - 2, cx + 2, cy + 3, BRIGHT);
 
-        int ladderTop = cy - 42;
-        int ladderWidth = 104;
-        for (int angle = -30; angle <= 30; angle += 10) {
-            int y = cy + (int) ((angle + pitch) * 2.0f);
-            if (Math.abs(y - cy) > 85) continue;
-            int half = angle == 0 ? 20 : 13;
-            graphics.fill(cx - ladderWidth / 2, y, cx - ladderWidth / 2 + half, y + 1, green);
-            graphics.fill(cx + ladderWidth / 2 - half, y, cx + ladderWidth / 2, y + 1, green);
-            if (angle != 0) {
-                graphics.text(client.font, Integer.toString(Math.abs(angle)), cx - ladderWidth / 2 - 18, y - 4, green);
-                graphics.text(client.font, Integer.toString(Math.abs(angle)), cx + ladderWidth / 2 + 7, y - 4, green);
+        // Roll-angle index and compact pitch readout.
+        g.fill(cx - 47, cy + 96, cx + 47, cy + 110, PANEL);
+        g.centeredText(mc.font, String.format(Locale.ROOT, "PITCH %+.0f°", -pitch), cx, cy + 99, GREEN);
+    }
+
+    private static void drawLine(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int color) {
+        int dx = Math.abs(x2 - x1);
+        int dy = Math.abs(y2 - y1);
+        int sx = x1 < x2 ? 1 : -1;
+        int sy = y1 < y2 ? 1 : -1;
+        int err = dx - dy;
+        while (true) {
+            g.fill(x1, y1, x1 + 1, y1 + 1, color);
+            if (x1 == x2 && y1 == y2) break;
+            int e2 = err * 2;
+            if (e2 > -dy) { err -= dy; x1 += sx; }
+            if (e2 < dx) { err += dx; y1 += sy; }
+        }
+    }
+
+    private static int groundClearance(Minecraft mc, int x, int y, int z) {
+        if (mc.level == null) return -1;
+        for (int scan = y - 1; scan >= mc.level.getMinY(); scan--) {
+            if (!mc.level.getBlockState(new net.minecraft.core.BlockPos(x, scan, z)).isAir()) return y - scan;
+        }
+        return -1;
+    }
+
+    private static int countRockets(net.minecraft.world.entity.player.Player player) {
+        int count = 0;
+        boolean found = false;
+        for (var stack : player.getInventory().items) {
+            if (stack.is(net.minecraft.world.item.Items.FIREWORK_ROCKET)) {
+                count += stack.getCount();
+                found = true;
             }
         }
+        return found ? count : 0;
+    }
 
-        graphics.fill(cx - 16, cy, cx - 5, cy + 1, green);
-        graphics.fill(cx + 5, cy, cx + 16, cy + 1, green);
-        graphics.fill(cx - 1, cy - 5, cx + 2, cy + 6, green);
-        graphics.fill(left, height - 23, left + panelWidth, height - 7, dim);
-        graphics.text(client.font, String.format("PITCH %+03.0f", -pitch), left + 7, height - 18, green);
-        graphics.text(client.font, String.format("RADAR %d", radar), left + 75, height - 18, green);
-        graphics.text(client.font, String.format("BANK %+03.0f", Math.max(-45.0, Math.min(45.0, velocity.x / Math.max(horizontalSpeed, 0.001) * 45.0))), left + 135, height - 18, green);
+    private static int elytraDurability(net.minecraft.world.entity.player.Player player) {
+        var chest = player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST);
+        if (!chest.is(net.minecraft.world.item.Items.ELYTRA)) return -1;
+        return Math.max(0, 100 - (int) Math.round(chest.getDamageValue() * 100.0 / chest.getMaxDamage()));
+    }
+
+    private static float readCameraRoll(Minecraft mc) {
+        try {
+            Object camera = mc.gameRenderer.getMainCamera();
+            Method rotation = null;
+            for (Method method : camera.getClass().getMethods()) {
+                if (method.getParameterCount() == 0 &&
+                        (method.getName().equals("rotation") || method.getName().equals("getRotation"))) {
+                    rotation = method;
+                    break;
+                }
+            }
+            if (rotation == null) return 0.0f;
+            Object quaternion = rotation.invoke(camera);
+            if (quaternion == null) return 0.0f;
+            Field fx = quaternion.getClass().getField("x");
+            Field fy = quaternion.getClass().getField("y");
+            Field fz = quaternion.getClass().getField("z");
+            Field fw = quaternion.getClass().getField("w");
+            double x = fx.getFloat(quaternion);
+            double y = fy.getFloat(quaternion);
+            double z = fz.getFloat(quaternion);
+            double w = fw.getFloat(quaternion);
+            double roll = Math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z));
+            return (float) Math.toDegrees(roll);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return 0.0f;
+        }
+    }
+
+    private static void text(GuiGraphicsExtractor g, Minecraft mc, String value, int x, int y, int color) {
+        g.text(mc.font, value, x, y, color);
     }
 }
