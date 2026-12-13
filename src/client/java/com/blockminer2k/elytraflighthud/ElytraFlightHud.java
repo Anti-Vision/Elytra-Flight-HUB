@@ -82,7 +82,7 @@ public final class ElytraFlightHud implements ClientModInitializer {
         drawSideTape(g, mc, w - 84, cy - 62, "ALT", altitude, "M", false);
         drawAttitude(g, mc, cx, cy, pitch, roll);
 
-        int bottomY = h - 48;
+        int bottomY = h - 70;
         int panelHalf = 137;
         g.fill(cx - panelHalf, bottomY, cx + panelHalf, bottomY + 20, PANEL);
         g.fill(cx - panelHalf, bottomY, cx + panelHalf, bottomY + 1, DIM);
@@ -95,8 +95,9 @@ public final class ElytraFlightHud implements ClientModInitializer {
         text(g, mc, "W", cx + 112, bottomY + 6, DIM);
         text(g, mc, durability < 0 ? "--" : durability + "%", cx + 125, bottomY + 6, BRIGHT);
 
-        g.fill(cx - 49, bottomY - 17, cx + 49, bottomY - 3, PANEL);
-        g.centeredText(mc.font, String.format(Locale.ROOT, "PITCH %+.0f°", pitch), cx, bottomY - 14, GREEN);
+        // Pitch readout sits beside the crosshair, clear of the centre marker.
+        g.fill(cx + 34, cy - 8, cx + 104, cy + 7, PANEL);
+        text(g, mc, String.format(Locale.ROOT, "P %+.0f°", pitch), cx + 40, cy - 4, GREEN);
 
         if (clearance >= 0 && clearance < 18) {
             g.fill(cx - 57, cy + 74, cx + 57, cy + 89, 0xD9A82018);
@@ -184,27 +185,40 @@ public final class ElytraFlightHud implements ClientModInitializer {
     }
 
     private static void drawAttitude(GuiGraphicsExtractor g, Minecraft mc, int cx, int cy, float pitch, float roll) {
-        // Keep the central flight reference level and upright at all times.
-        // Camera bank remains visible on the separate bank scale above.
+        // The ladder and centre reference follow world gravity, not player-up.
+        float gravityAngle = -roll;
         for (int mark = -30; mark <= 30; mark += 5) {
             if (mark == 0) continue;
             int localY = Math.round((pitch - mark) * 2.1f);
             if (Math.abs(localY) > 82) continue;
             int half = mark % 10 == 0 ? 43 : 25;
             int y = cy + localY;
-            drawLine(g, cx - half, y, cx + half, y, mark % 10 == 0 ? GREEN : GRID);
+            drawRotatedLine(g, cx - half, y, cx + half, y, cx, cy, gravityAngle,
+                    mark % 10 == 0 ? GREEN : GRID);
             if (mark % 10 == 0) {
                 text(g, mc, Integer.toString(Math.abs(mark)), cx - half - 15, y - 4, DIM);
                 text(g, mc, Integer.toString(Math.abs(mark)), cx + half + 5, y - 4, DIM);
             }
         }
 
-        // Fixed, level aircraft reference symbol.
-        drawLine(g, cx - 25, cy, cx - 7, cy, BRIGHT);
-        drawLine(g, cx + 7, cy, cx + 25, cy, BRIGHT);
-        drawLine(g, cx - 7, cy, cx, cy + 5, BRIGHT);
-        drawLine(g, cx + 7, cy, cx, cy + 5, BRIGHT);
+        // Gravity-up reference marker rotates with projected world vertical.
+        drawRotatedLine(g, cx - 25, cy, cx - 7, cy, cx, cy, gravityAngle, BRIGHT);
+        drawRotatedLine(g, cx + 7, cy, cx + 25, cy, cx, cy, gravityAngle, BRIGHT);
+        drawRotatedLine(g, cx - 7, cy, cx, cy + 5, cx, cy, gravityAngle, BRIGHT);
+        drawRotatedLine(g, cx + 7, cy, cx, cy + 5, cx, cy, gravityAngle, BRIGHT);
         g.fill(cx - 1, cy - 2, cx + 2, cy + 3, BRIGHT);
+    }
+
+    private static void drawRotatedLine(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2,
+                                        int cx, int cy, float degrees, int color) {
+        double radians = Math.toRadians(degrees);
+        double cos = Math.cos(radians);
+        double sin = Math.sin(radians);
+        int rx1 = cx + (int) Math.round((x1 - cx) * cos - (y1 - cy) * sin);
+        int ry1 = cy + (int) Math.round((x1 - cx) * sin + (y1 - cy) * cos);
+        int rx2 = cx + (int) Math.round((x2 - cx) * cos - (y2 - cy) * sin);
+        int ry2 = cy + (int) Math.round((x2 - cx) * sin + (y2 - cy) * cos);
+        drawLine(g, rx1, ry1, rx2, ry2, color);
     }
 
     private static void drawLine(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int color) {
