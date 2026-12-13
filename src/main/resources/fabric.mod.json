@@ -3,7 +3,7 @@
   "id": "elytra-flight-hud",
   "version": "${version}",
   "name": "Elytra Flight HUD",
-  "description": "A jet-style flight HUD for Elytra flight.",
+  "description": "A futuristic A-10-inspired flight HUD for Elytra, with a pitch ladder, roll indicator, heading navigation tape, flight data and Do a Barrel Roll camera support.",
   "authors": ["BlockMiner2k"],
   "contact": {
     "sources": "https://github.com/Anti-Vision/Elytra-Flight-HUB"
@@ -14,9 +14,12 @@
     "client": ["com.blockminer2k.elytraflighthud.ElytraFlightHud"]
   },
   "depends": {
-    "fabricloader": ">=0.20.1",
-    "minecraft": "~26.4",
+    "fabricloader": ">=0.19.5",
+    "minecraft": "26.3",
     "java": ">=25",
     "fabric-api": "*"
+  },
+  "suggests": {
+    "do_a_barrel_roll": "*"
   }
 }
