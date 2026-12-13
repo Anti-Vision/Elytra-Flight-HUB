@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/elytra-flight-hud-logo.svg" alt="Elytra Flight HUD logo" width="180">
+</p>
+
 # Elytra Flight HUD
 
 A client-side, futuristic A-10-inspired flight HUD for Minecraft Java Edition 26.3.
