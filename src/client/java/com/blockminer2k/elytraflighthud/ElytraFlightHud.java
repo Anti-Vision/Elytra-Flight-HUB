@@ -68,8 +68,9 @@ public final class ElytraFlightHud implements ClientModInitializer {
         double verticalKph = velocity.y * 72.0;
         int altitude = Mth.floor(player.getY());
         int heading = Mth.floor((player.getYRot() % 360.0f + 360.0f) % 360.0f);
-        float pitch = player.getXRot();
-        float roll = readCameraRoll(mc);
+        float[] attitude = readCameraAttitude(mc);
+        float pitch = attitude[0];
+        float roll = attitude[1];
 
         int clearance = groundClearance(mc, player.blockPosition().getX(), player.blockPosition().getY(), player.blockPosition().getZ());
         int rockets = countRockets(player);
@@ -81,7 +82,7 @@ public final class ElytraFlightHud implements ClientModInitializer {
         drawSideTape(g, mc, w - 84, cy - 62, "ALT", altitude, "M", false);
         drawAttitude(g, mc, cx, cy, pitch, roll);
 
-        int bottomY = h - 38;
+        int bottomY = h - 66;
         g.fill(cx - 176, bottomY, cx + 176, bottomY + 27, PANEL);
         g.fill(cx - 176, bottomY, cx + 176, bottomY + 1, DIM);
         text(g, mc, "V/S", cx - 163, bottomY + 8, DIM);
@@ -109,9 +110,8 @@ public final class ElytraFlightHud implements ClientModInitializer {
         g.fill(left, top, left + width, top + 31, PANEL);
         g.fill(left, top, left + width, top + 1, GREEN);
         g.fill(left, top + 30, left + width, top + 31, GRID);
-        text(g, mc, "BM2K", left + 8, top + 5, BRIGHT);
-        text(g, mc, "A-10 // FLIGHT COMPUTER", left + 52, top + 5, DIM);
-        text(g, mc, "NAV", left + 8, top + 17, DIM);
+        text(g, mc, "NAVIGATION", left + 8, top + 5, BRIGHT);
+        text(g, mc, "HDG", left + 8, top + 17, DIM);
 
         int tapeCenter = left + width / 2;
         for (int offset = -60; offset <= 60; offset += 10) {
@@ -168,7 +168,7 @@ public final class ElytraFlightHud implements ClientModInitializer {
 
         for (int mark = -30; mark <= 30; mark += 5) {
             if (mark == 0) continue;
-            int localY = (int) ((mark + pitch) * 2.1f);
+            int localY = (int) ((pitch - mark) * 2.1f);
             if (Math.abs(localY) > 82) continue;
             int half = mark % 10 == 0 ? 43 : 25;
             int x1 = cx - half;
@@ -193,8 +193,8 @@ public final class ElytraFlightHud implements ClientModInitializer {
         g.fill(cx - 1, cy - 2, cx + 2, cy + 3, BRIGHT);
 
         // Roll-angle index and compact pitch readout.
-        g.fill(cx - 47, cy + 96, cx + 47, cy + 110, PANEL);
-        g.centeredText(mc.font, String.format(Locale.ROOT, "PITCH %+.0f°", -pitch), cx, cy + 99, GREEN);
+        g.fill(cx - 47, cy + 76, cx + 47, cy + 90, PANEL);
+        g.centeredText(mc.font, String.format(Locale.ROOT, "PITCH %+.0f°", pitch), cx, cy + 79, GREEN);
     }
 
     private static void drawLine(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int color) {
@@ -239,14 +239,71 @@ public final class ElytraFlightHud implements ClientModInitializer {
         return Math.max(0, 100 - (int) Math.round(chest.getDamageValue() * 100.0 / chest.getMaxDamage()));
     }
 
-    private static float readCameraRoll(Minecraft mc) {
-        var quaternion = mc.gameRenderer.mainCamera().rotation();
-        double x = quaternion.x;
-        double y = quaternion.y;
-        double z = quaternion.z;
-        double w = quaternion.w;
-        double roll = Math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z));
-        return (float) Math.toDegrees(roll);
+    /*
+     * Extract pitch and bank from the complete camera orientation.
+     * A direct Z-Euler extraction becomes unstable when the camera is
+     * freely rotated by Do a Barrel Roll.
+     */
+    private static float[] readCameraAttitude(Minecraft mc) {
+        var q = mc.gameRenderer.mainCamera().rotation();
+        double qx = q.x, qy = q.y, qz = q.z, qw = q.w;
+
+        double[] forward = rotate(qx, qy, qz, qw, 0.0, 0.0, -1.0);
+        double[] cameraUp = rotate(qx, qy, qz, qw, 0.0, 1.0, 0.0);
+        double pitch = -Math.toDegrees(Math.asin(clamp(forward[1], -1.0, 1.0)));
+
+        // Project world-up onto the plane perpendicular to camera-forward.
+        double dot = forward[1];
+        double[] referenceUp = {-forward[0] * dot, 1.0 - forward[1] * dot, -forward[2] * dot};
+        double length = vectorLength(referenceUp);
+
+        if (length < 1.0E-5) {
+            // Avoid a singularity when looking almost straight up or down.
+            double northDot = -forward[2];
+            referenceUp = {-forward[0] * northDot, -forward[1] * northDot, 1.0 - forward[2] * northDot};
+            length = vectorLength(referenceUp);
+        }
+
+        referenceUp[0] /= length;
+        referenceUp[1] /= length;
+        referenceUp[2] /= length;
+
+        // Minecraft's camera looks along local -Z.
+        double[] referenceRight = {
+                forward[1] * referenceUp[2] - forward[2] * referenceUp[1],
+                forward[2] * referenceUp[0] - forward[0] * referenceUp[2],
+                forward[0] * referenceUp[1] - forward[1] * referenceUp[0]
+        };
+
+        double upRight = dot(cameraUp, referenceRight);
+        double upLevel = dot(cameraUp, referenceUp);
+        double roll = Math.toDegrees(Math.atan2(upRight, upLevel));
+        return new float[] {(float) pitch, (float) roll};
+    }
+
+    private static double[] rotate(double x, double y, double z, double w,
+                                   double vx, double vy, double vz) {
+        // q * v * conjugate(q), expanded.
+        double tx = 2.0 * (y * vz - z * vy);
+        double ty = 2.0 * (z * vx - x * vz);
+        double tz = 2.0 * (x * vy - y * vx);
+        return new double[] {
+                vx + w * tx + (y * tz - z * ty),
+                vy + w * ty + (z * tx - x * tz),
+                vz + w * tz + (x * ty - y * tx)
+        };
+    }
+
+    private static double vectorLength(double[] v) {
+        return Math.sqrt(dot(v, v));
+    }
+
+    private static double dot(double[] a, double[] b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     private static void text(GuiGraphicsExtractor g, Minecraft mc, String value, int x, int y, int color) {
