@@ -1,20 +1,24 @@
 # Elytra Flight HUD
 
-A client-side jet-style flight HUD for Minecraft Java Edition 26.4.
+A client-side, futuristic A-10-inspired flight HUD for Minecraft Java Edition 26.3.
 
 ## Features
-- Flight HUD appears while using an Elytra.
-- Pitch ladder, heading, altitude, air speed, vertical speed, and ground clearance.
+- A top navigation bar with a moving heading tape.
+- A central pitch ladder and aircraft reference marker.
+- A bank/tilt indicator that reads the camera roll, including Do a Barrel Roll.
+- Airspeed, altitude, vertical speed and ground-clearance readouts.
+- Elytra durability, rocket count and a low-altitude pull-up warning.
 - Press **U** to toggle the HUD.
 
-## Requirements
-- Minecraft Java Edition 26.4
-- Fabric Loader 0.20.1+
-- Fabric API 0.169.4+26.4.1
-- Java 25
+## Compatibility
+- Minecraft Java Edition 26.3
+- Fabric Loader 0.19.5+
+- Fabric API 0.169.4+26.3
+- Java 25+
+- Compatible with Do a Barrel Roll on Fabric. Do a Barrel Roll is optional and is not bundled.
 
 ## Build
 Run `gradle build`. The JAR is generated in `build/libs/`.
 
 ## Credits and license
-Port and modifications by BlockMiner2k, licensed under MIT. The original Elytra Flight HUD project by Timo Zuccarello was released under CC0 1.0.
+Original implementation and HUD design by BlockMiner2k, licensed under MIT.
